@@ -221,3 +221,7 @@ __marimo__/
 
 # Streamlit
 .streamlit/secrets.toml
+
+# fleetpulse: python stubs generated from proto/ by `make proto`
+src/fleetpulse/v1/*_pb2*.py
+src/fleetpulse/v1/*_pb2*.pyi

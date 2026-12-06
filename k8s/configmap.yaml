@@ -1,0 +1,9 @@
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: fleetpulse-config
+data:
+  KAFKA_BOOTSTRAP: kafka-0.kafka:9092
+  TOPIC_PARTITIONS: "6"
+  HEARTBEAT_TIMEOUT_S: "10"
+  LOG_LEVEL: INFO

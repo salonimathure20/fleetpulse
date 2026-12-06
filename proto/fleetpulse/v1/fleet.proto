@@ -1,0 +1,142 @@
+syntax = "proto3";
+
+package fleetpulse.v1;
+
+import "google/protobuf/timestamp.proto";
+
+// =====================================================================
+// Telemetry: robots -> ingest
+// =====================================================================
+
+enum RobotMode {
+  ROBOT_MODE_UNSPECIFIED = 0;
+  ROBOT_MODE_WORKING = 1;
+  ROBOT_MODE_RETURNING = 2;   // driving back to a charger
+  ROBOT_MODE_CHARGING = 3;
+  ROBOT_MODE_SAFE_STOP = 4;   // halted by a fault or directive
+}
+
+message Pose {
+  double x_m = 1;
+  double y_m = 2;
+  double heading_deg = 3;
+}
+
+// One health sample. Topic: fleet.telemetry   key = robot_id
+message TelemetrySample {
+  string robot_id = 1;
+  uint64 seq = 2;                       // monotonically increasing per robot
+  google.protobuf.Timestamp sampled_at = 3;
+  double battery_pct = 4;
+  double motor_temp_c = 5;
+  double speed_mps = 6;
+  RobotMode mode = 7;
+  repeated string fault_codes = 8;      // empty when healthy
+  Pose pose = 9;
+}
+
+// =====================================================================
+// Directives: control plane -> robot (over the same stream)
+// =====================================================================
+
+enum DirectiveType {
+  DIRECTIVE_TYPE_UNSPECIFIED = 0;
+  DIRECTIVE_TYPE_RETURN_TO_DOCK = 1;
+  DIRECTIVE_TYPE_REDUCE_SPEED = 2;
+  DIRECTIVE_TYPE_SAFE_STOP = 3;
+  DIRECTIVE_TYPE_RESUME = 4;
+}
+
+// Topic: fleet.directives   key = robot_id
+message Directive {
+  string directive_id = 1;
+  string robot_id = 2;
+  DirectiveType type = 3;
+  string reason = 4;
+  google.protobuf.Timestamp issued_at = 5;
+}
+
+service TelemetryService {
+  // A robot keeps one stream open: samples flow up, directives flow down.
+  rpc StreamTelemetry(stream TelemetrySample) returns (stream Directive);
+}
+
+// =====================================================================
+// Alerts: monitor -> everyone
+// =====================================================================
+
+enum Severity {
+  SEVERITY_UNSPECIFIED = 0;
+  SEVERITY_WARNING = 1;
+  SEVERITY_CRITICAL = 2;
+}
+
+enum AlertState {
+  ALERT_STATE_UNSPECIFIED = 0;
+  ALERT_STATE_FIRING = 1;
+  ALERT_STATE_RESOLVED = 2;
+}
+
+// Topic: fleet.alerts   key = robot_id
+message Alert {
+  string alert_id = 1;     // shared by the FIRING and RESOLVED events of one incident
+  string robot_id = 2;
+  string rule = 3;         // battery_low | motor_overheat | fault_active | heartbeat_lost
+  Severity severity = 4;
+  AlertState state = 5;
+  string message = 6;
+  double value = 7;
+  google.protobuf.Timestamp at = 8;
+}
+
+// =====================================================================
+// Maintenance: work orders built from alerts
+// =====================================================================
+
+enum WorkOrderStatus {
+  WORK_ORDER_STATUS_UNSPECIFIED = 0;
+  WORK_ORDER_STATUS_OPEN = 1;
+  WORK_ORDER_STATUS_CLOSED = 2;
+}
+
+message WorkOrder {
+  string work_order_id = 1;
+  string robot_id = 2;
+  string rule = 3;
+  WorkOrderStatus status = 4;
+  string summary = 5;
+  uint32 occurrences = 6;           // how many times the rule fired while open
+  google.protobuf.Timestamp opened_at = 7;
+  google.protobuf.Timestamp closed_at = 8;
+  string resolution = 9;
+}
+
+// Topic: fleet.workorders   key = work_order_id   (technician actions)
+message WorkOrderClosed {
+  string work_order_id = 1;
+  string resolution = 2;
+  google.protobuf.Timestamp at = 3;
+}
+
+service MaintenanceService {
+  rpc ListAlerts(ListAlertsRequest) returns (ListAlertsResponse);
+  rpc WatchAlerts(WatchAlertsRequest) returns (stream Alert);
+  rpc ListWorkOrders(ListWorkOrdersRequest) returns (ListWorkOrdersResponse);
+  rpc CloseWorkOrder(CloseWorkOrderRequest) returns (WorkOrder);
+}
+
+message ListAlertsRequest {
+  bool firing_only = 1;
+  string robot_id = 2;   // optional filter
+}
+message ListAlertsResponse { repeated Alert alerts = 1; }
+
+message WatchAlertsRequest { string robot_id = 1; }  // optional filter
+
+message ListWorkOrdersRequest { bool open_only = 1; }
+message ListWorkOrdersResponse { repeated WorkOrder work_orders = 1; }
+
+message CloseWorkOrderRequest {
+  string work_order_id = 1;
+  string resolution = 2;
+}

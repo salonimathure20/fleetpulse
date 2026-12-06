@@ -1,0 +1,64 @@
+# Stateless gateway holding robot streams: scale freely. Every replica reads every
+# directive and forwards the ones for robots connected to it.
+apiVersion: v1
+kind: Service
+metadata:
+  name: ingest
+spec:
+  selector:
+    app: ingest
+  ports:
+    - name: grpc
+      port: 50061
+      targetPort: grpc
+      appProtocol: grpc
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: ingest
+spec:
+  replicas: 2
+  selector:
+    matchLabels:
+      app: ingest
+  template:
+    metadata:
+      labels:
+        app: ingest
+    spec:
+      terminationGracePeriodSeconds: 30
+      initContainers:
+        # Wait for the broker so the app doesn't crash-loop during cluster bring-up.
+        - name: wait-for-kafka
+          image: busybox:1.36
+          command: ["sh", "-c", "until nc -z kafka-0.kafka 9092; do echo waiting for kafka; sleep 2; done"]
+      containers:
+        - name: ingest
+          image: fleetpulse:latest
+          imagePullPolicy: IfNotPresent
+          command: ["python", "-m", "fleetpulse.ingest.server"]
+          ports:
+            - name: grpc
+              containerPort: 50061
+          envFrom:
+            - configMapRef:
+                name: fleetpulse-config
+          env:
+            - { name: GRPC_PORT, value: "50061" }
+          # Native gRPC probes (grpc.health.v1). Readiness checks overall health;
+          # liveness checks a separate "liveness" entry so warm-up never restarts the pod.
+          readinessProbe:
+            grpc: { port: 50061 }
+            periodSeconds: 5
+          livenessProbe:
+            grpc: { port: 50061, service: liveness }
+            initialDelaySeconds: 10
+            periodSeconds: 10
+          resources:
+            requests: { cpu: 100m, memory: 128Mi }
+            limits: { memory: 256Mi }
+          securityContext:
+            runAsNonRoot: true
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true

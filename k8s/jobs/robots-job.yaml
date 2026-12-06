@@ -1,0 +1,15 @@
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: robots
+  namespace: fleetpulse
+spec:
+  backoffLimit: 0
+  template:
+    spec:
+      restartPolicy: Never
+      containers:
+        - name: robots
+          image: fleetpulse:latest
+          imagePullPolicy: IfNotPresent
+          command: ["python", "-m", "fleetpulse.tools.robots", "--target", "ingest:50061", "--robots", "24", "--duration", "180"]
