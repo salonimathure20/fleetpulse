@@ -7,6 +7,7 @@ from __future__ import annotations
 
 import logging
 import threading
+import time
 from typing import Protocol
 
 from confluent_kafka import Consumer, KafkaException, Producer
@@ -163,12 +164,33 @@ def ensure_topics(topics: list[str] = config.ALL_TOPICS, partitions: int = confi
     admin = AdminClient({"bootstrap.servers": config.KAFKA_BOOTSTRAP})
     existing = set(admin.list_topics(timeout=10).topics)
     missing = [NewTopic(t, num_partitions=partitions, replication_factor=1) for t in topics if t not in existing]
-    if not missing:
-        return
-    for topic, fut in admin.create_topics(missing).items():
+    for topic, fut in (admin.create_topics(missing) if missing else {}).items():
         try:
             fut.result()
             log.info("event=topic_created topic=%s partitions=%d", topic, partitions)
         except KafkaException as exc:  # another service may have won the race
             if "TOPIC_ALREADY_EXISTS" not in str(exc):
                 raise
+    _wait_for_leaders(admin, topics)
+
+
+def _wait_for_leaders(admin: AdminClient, topics: list[str], timeout_s: float = 30.0) -> None:
+    """Block until every partition of `topics` has an elected leader.
+
+    create_topics() returns before leaders are elected, and reading offsets
+    from a leaderless partition fails with NOT_LEADER_FOR_PARTITION. Waiting
+    here means no service starts consuming a half-created topic.
+    """
+    deadline = time.monotonic() + timeout_s
+    while True:
+        meta = admin.list_topics(timeout=10).topics
+        pending = [
+            f"{t}[{p}]" for t in topics
+            for p, pm in (meta[t].partitions.items() if t in meta and meta[t].error is None else [(-1, None)])
+            if pm is None or pm.leader < 0
+        ]
+        if not pending:
+            return
+        if time.monotonic() > deadline:
+            raise RuntimeError(f"partitions without a leader after {timeout_s:.0f}s: {pending[:5]}")
+        time.sleep(0.5)

@@ -13,8 +13,10 @@ from __future__ import annotations
 
 import queue
 import threading
+import time
 
 import grpc
+from confluent_kafka import KafkaException
 
 from fleetpulse import config, grpc_server, kafka, logs
 from fleetpulse.maintenance.store import MaintenanceStore, WorkOrderError
@@ -64,6 +66,23 @@ class MaintenanceServicer(pb_grpc.MaintenanceServiceServicer):
             self._store.unsubscribe(q)
 
 
+def _watermarks(consumer, tp, attempts: int = 20) -> tuple[int, int]:
+    """get_watermark_offsets with retries.
+
+    On a freshly created topic the broker can advertise a leader a moment
+    before that leader serves requests, which fails with a retriable
+    NOT_LEADER_FOR_PARTITION. Retry those instead of crashing the replayer.
+    """
+    for attempt in range(attempts):
+        try:
+            return consumer.get_watermark_offsets(tp, timeout=10)
+        except KafkaException as exc:
+            if not exc.args[0].retriable() or attempt == attempts - 1:
+                raise
+            time.sleep(0.5)
+    raise AssertionError("unreachable")
+
+
 class LogReplayer(threading.Thread):
     def __init__(self, store: MaintenanceStore, on_caught_up, stop: threading.Event) -> None:
         super().__init__(name="log-replayer", daemon=True)
@@ -84,7 +103,7 @@ class LogReplayer(threading.Thread):
         # Offsets we must reach before the view counts as current.
         remaining: dict[tuple[str, int], int] = {}
         for tp in consumer.assignment():
-            low, high = consumer.get_watermark_offsets(tp, timeout=10)
+            low, high = _watermarks(consumer, tp)
             if high > low:
                 remaining[(tp.topic, tp.partition)] = high - 1
         caught_up = not remaining
