@@ -60,7 +60,7 @@ path is typed protobuf.
 The quickest way to see everything is one command:
 
 ```bash
-make demo      # clean stack + dashboard at http://localhost:8080 + 12 robots for 5 minutes
+make demo      # clean stack + dashboard at http://localhost:8080 + 5 robots for 5 minutes
 make demo-reset
 ```
 
@@ -69,16 +69,23 @@ A 5-minute presenter script lives in [DEMO.md](DEMO.md). To run the pieces separ
 ```bash
 make up        # kafka + ingest + monitor + maintenance
 make watch     # (terminal 2) live alerts via gRPC server streaming
-make robots    # (terminal 3) 12 simulated robots for 2 minutes
+make robots    # (terminal 3) 5 simulated robots for 5 minutes
 make logs
 make down
 ```
 
-What you'll see: robots with weak motors overheat, get `REDUCE_SPEED`, cool down,
-get `RESUME`, and heat up again. That cycle bumps the occurrence count on their work
-order. Flaky robots report drive faults, get `SAFE_STOP`, then `RESUME` once the
-fault clears. Robots low on battery are sent to charge. `AMR-001` goes silent for
-15 s and raises `heartbeat_lost`.
+What you'll see: each robot patrols its own lane and has one job in the story, and the incidents
+are staggered so you can follow them one at a time:
+
+| Robot | Role | Around | What happens |
+|---|---|---|---|
+| AMR-004 | low battery | 0:20 | `battery_low` → `RETURN_TO_DOCK`; drives to its charger, charges, heads back out |
+| AMR-002 | weak motor | 0:30 | `motor_overheat` → `REDUCE_SPEED`, cools, `RESUME`, and repeats (bumping its work order) |
+| AMR-003 | flaky | 0:45 | `fault_active` → `SAFE_STOP`; `RESUME` once the fault clears |
+| AMR-001 | network dropout | 1:10 | 15 s of silence → `heartbeat_lost`, resolved when telemetry resumes |
+| AMR-005 | healthy | – | the baseline |
+
+`make demo ROBOTS=10` adds more; roles repeat every five robots.
 
 Use the API with [grpcurl](https://github.com/fullstorydev/grpcurl) (server reflection is on):
 
@@ -170,6 +177,9 @@ the monitor's own clock, not the robot's timestamps, so clock skew can't hide an
 - gRPC load balancing: HTTP/2 pins a robot's stream to one ingest pod. That's fine for
   streams, but rebalancing after a scale-up needs a max-connection-age setting or a
   mesh. Unary clients would want client-side `round_robin` through a headless Service.
+- The monitor's rule state is in memory. If it restarts while an alert is firing, that alert is never
+  resolved (the dashboard works around this for `heartbeat_lost`). Rebuilding firing state from
+  `fleet.alerts` on partition assignment would fix it properly.
 - Directives sent while a robot is disconnected are lost. Robots should re-sync state on
   reconnect, or the monitor should re-issue the current directive.
 - Log compaction or snapshots for `fleet.alerts`, so maintenance replay time stays bounded.

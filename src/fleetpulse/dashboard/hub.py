@@ -30,6 +30,7 @@ class FleetHub:
         self._lock = threading.Lock()
         self._robots: dict[str, dict] = {}
         self._firing: dict[str, dict[str, str]] = {}   # robot -> rule -> severity
+        self._lost_at: dict[str, int] = {}              # robot -> heartbeat_lost time (ms)
         self._feed: deque[dict] = deque(maxlen=feed_size)
         self._dirty: set[str] = set()
         self._subscribers: list[queue.Queue] = []
@@ -40,8 +41,15 @@ class FleetHub:
     # -- inputs ------------------------------------------------------------
 
     def on_sample(self, s: pb.TelemetrySample) -> None:
+        sampled_ms = _ms(s.sampled_at)
         with self._lock:
             self._samples += 1
+            # Fresh telemetry proves the robot is online, even if the matching
+            # RESOLVED was never published (e.g. the monitor restarted in between).
+            lost = self._lost_at.get(s.robot_id)
+            if lost is not None and sampled_ms > lost:
+                self._firing.get(s.robot_id, {}).pop("heartbeat_lost", None)
+                del self._lost_at[s.robot_id]
             self._robots[s.robot_id] = {
                 "id": s.robot_id,
                 "x": round(s.pose.x_m, 2), "y": round(s.pose.y_m, 2), "heading": round(s.pose.heading_deg),
@@ -58,8 +66,12 @@ class FleetHub:
             rules = self._firing.setdefault(a.robot_id, {})
             if a.state == pb.ALERT_STATE_FIRING:
                 rules[a.rule] = severity
+                if a.rule == "heartbeat_lost":
+                    self._lost_at[a.robot_id] = _ms(a.at)
             else:
                 rules.pop(a.rule, None)
+                if a.rule == "heartbeat_lost":
+                    self._lost_at.pop(a.robot_id, None)
             self._dirty.add(a.robot_id)
             entry = {"kind": "alert", "at": _ms(a.at), "robot": a.robot_id, "rule": a.rule,
                      "state": state, "severity": severity, "message": a.message}

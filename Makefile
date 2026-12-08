@@ -28,13 +28,14 @@ watch:
 
 # ---- demo: clean stack + dashboard + 5 minutes of robots ---------------
 DURATION ?= 300
+ROBOTS ?= 5
 demo:
 	docker compose down -v --remove-orphans >/dev/null 2>&1 || true
 	docker compose up --build -d
 	@echo "waiting for the dashboard..."; until curl -sf localhost:8080/healthz >/dev/null; do sleep 1; done
 	@echo "dashboard: http://localhost:8080"; (open http://localhost:8080 2>/dev/null || true)
 	@sleep 3
-	DURATION=$(DURATION) docker compose run --rm robots
+	ROBOTS=$(ROBOTS) DURATION=$(DURATION) docker compose run --rm robots
 demo-reset:          ## wipe all Kafka data and stop everything
 	docker compose down -v --remove-orphans
 

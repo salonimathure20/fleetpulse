@@ -47,3 +47,19 @@ def test_unsubscribed_or_full_queues_never_block():
     hub.unsubscribe(q)
     hub.on_directive(pb.Directive(robot_id="R1", type=pb.DIRECTIVE_TYPE_RESUME))
     assert q.qsize() == 500
+
+
+def test_newer_telemetry_clears_a_stale_heartbeat_lost():
+    hub = FleetHub()
+    lost = pb.Alert(alert_id="h1", robot_id="R1", rule="heartbeat_lost", state=pb.ALERT_STATE_FIRING,
+                    severity=pb.SEVERITY_CRITICAL)
+    lost.at.FromMilliseconds(10_000)
+    hub.on_alert(lost)
+    old = pb.TelemetrySample(robot_id="R1", seq=1)
+    old.sampled_at.FromMilliseconds(9_000)       # from before the outage: still offline
+    hub.on_sample(old)
+    assert hub.snapshot()["robots"][0]["firing"] == {"heartbeat_lost": "CRITICAL"}
+    new = pb.TelemetrySample(robot_id="R1", seq=2)
+    new.sampled_at.FromMilliseconds(11_000)      # robot is back
+    hub.on_sample(new)
+    assert hub.snapshot()["robots"][0]["firing"] == {}

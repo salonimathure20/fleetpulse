@@ -68,7 +68,7 @@ services:
     <<: *service
     restart: "no"
     profiles: ["tools"]
-    command: ["python", "-m", "fleetpulse.tools.robots", "--target", "ingest:50061", "--robots", "12", "--duration", "${DURATION:-300}"]
+    command: ["python", "-m", "fleetpulse.tools.robots", "--target", "ingest:50061", "--robots", "${ROBOTS:-5}", "--duration", "${DURATION:-300}"]
     depends_on: [ingest, monitor]
 
   watcher:

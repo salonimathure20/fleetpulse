@@ -29,24 +29,27 @@ In the terminal:
 make demo
 ```
 
-> "This starts Kafka, the three services and a dashboard from a clean slate, then launches 12 simulated robots."
+> "This starts Kafka, the three services and a dashboard from a clean slate, then launches five simulated robots."
 
 The browser opens the dashboard automatically. Switch to it.
 
-### 1:15 – 3:00 · Walk the dashboard (point at each area as you go)
+### 1:15 – 3:00 · Walk the dashboard
 
-- **Floor map:** "Each dot is a robot, positioned from its live telemetry. Green is working."
-- **Top counters:** "About 24 telemetry messages a second flowing through Kafka."
-- **An overheating robot turns red** (AMR-002, 007 or 012 within ~10 s):
-  > "This robot's motor crossed 85 °C for three samples in a row. The rule engine raised a critical alert and sent it a
-  > REDUCE SPEED command (you can see it pop up on the map). When it cools below 70 °C it gets RESUME. The fire and
-  > clear thresholds are different on purpose, so it doesn't flap."
-- **Live events panel:** "Every alert and every command, as they happen."
-- **Robots turn blue and drive to the left wall** (low battery, ~30 s in):
-  > "Battery under 20% sends RETURN TO DOCK. They physically drive to their charger, turn teal, recharge and head back out."
-- **AMR-001 turns gray (OFFLINE)** about 30 s in:
-  > "I simulate a network dropout on this robot. After 10 seconds without telemetry, the monitor raises heartbeat lost.
-  > It uses its own clock, not the robot's, so clock skew can't hide an outage. When the robot reconnects, it clears."
+Each robot drives back and forth on its own lane and has its own charger at the left wall. Each one has one
+"problem", and the problems happen one at a time. Times below are **after the robots start**; you'll see each
+one appear in the Live events panel on the right as it happens.
+
+| When | Robot | What you see | What you say |
+|---|---|---|---|
+| right away | all | five green dots driving along their lanes | "Each dot is a robot, positioned from its live telemetry: about 10 messages a second flowing through Kafka." |
+| ~0:20 | **AMR-004** | turns **blue**, drives straight to its dock, turns **teal** and charges, then heads back out | "Its battery hit 20%, so the monitor sent RETURN TO DOCK down the same gRPC stream. The robot obeyed." |
+| ~0:30 | **AMR-002** | turns **red** with a pulsing ring and "▼ SLOW" above it; visibly slows down | "Its motor was over 85 °C for three samples in a row: a critical alert and a REDUCE SPEED command. When it cools below 70 °C it gets RESUME. Different fire and clear thresholds, so it doesn't flap." |
+| ~0:45 | **AMR-003** | turns **red**, "■ STOP", stops in place for a few seconds, then "▶ RESUME" | "It reported a drive fault, so it was safe-stopped. When the fault cleared, it was sent RESUME." |
+| ~1:10 | **AMR-001** | turns **gray (OFFLINE)** and freezes, then comes back about 5 s later | "I cut its network. After 10 seconds without telemetry the monitor raises heartbeat lost, using its own clock, so a robot's clock skew can't hide an outage." |
+| — | **AMR-005** | stays green | "And this one is healthy: the baseline." |
+
+After the first ~1:15 the cycle repeats more calmly (AMR-002 overheats again, others run low on battery), so you
+can take questions without missing anything.
 
 ### 3:00 – 3:45 · Work orders (the gRPC API)
 
@@ -96,6 +99,7 @@ every work order intact, including the one you just closed.
 | `port is already allocated` (8080, 50061, 50063) | Something from an earlier run is still up: `make demo-reset`, then `make demo`. |
 | Dashboard is blank or says "reconnecting…" | Refresh the page. If robots finished, rerun `make demo`. |
 | Everything is gray / offline | The robot run ended (5 minutes). Rerun `make demo`, or `make robots` for another round. |
+| Want more robots on screen | `make demo ROBOTS=10` (roles repeat: every fifth robot gets the same problem) |
 | Need it longer | `make demo DURATION=600` |
 
 When you're done: `make demo-reset` stops everything and deletes the Kafka data.

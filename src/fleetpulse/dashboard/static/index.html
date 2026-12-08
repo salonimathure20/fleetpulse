@@ -32,10 +32,10 @@
 
   #map { display: block; width: 100%; height: auto; background: var(--panel-2); }
   .robot { transition: transform .45s linear; }
-  .robot text { font-size: 1.15px; fill: var(--text); font-weight: 600; pointer-events: none; }
+  .robot text { font-size: 1.5px; fill: var(--text); font-weight: 600; pointer-events: none; }
   .pulse { animation: ring 1.2s ease-out infinite; transform-origin: center; transform-box: fill-box; }
   @keyframes ring { from { opacity: .8; transform: scale(1); } to { opacity: 0; transform: scale(2.6); } }
-  .cmd { font-size: 1.3px; font-weight: 700; animation: rise 2.6s ease-out forwards; }
+  .cmd { font-size: 1.7px; font-weight: 700; animation: rise 4s ease-out forwards; }
   @keyframes rise { from { opacity: 1; transform: translateY(0); } to { opacity: 0; transform: translateY(-3px); } }
   .legend { display: flex; gap: 14px; flex-wrap: wrap; padding: 8px 14px; border-top: 1px solid var(--line); color: var(--muted); font-size: 12px; }
   .legend i { display: inline-block; width: 9px; height: 9px; border-radius: 50%; margin-right: 5px; vertical-align: middle; }
@@ -94,7 +94,8 @@
         </defs>
         <rect x="0" y="0" width="80" height="40" fill="url(#grid)" stroke="#2a3644" stroke-width=".15" rx=".6"/>
         <rect x="0" y="0" width="8" height="40" fill="rgba(45,212,191,.06)" stroke="rgba(45,212,191,.35)" stroke-width=".1" stroke-dasharray=".6 .4"/>
-        <text x="7" y="20" fill="rgba(45,212,191,.55)" font-size="1.2" font-weight="700" text-anchor="middle" dominant-baseline="middle" transform="rotate(-90 7 20)" letter-spacing=".3">CHARGING DOCKS</text>
+        <text x="4" y="2.4" fill="rgba(45,212,191,.7)" font-size="1.25" font-weight="700" text-anchor="middle" letter-spacing=".25">DOCKS</text>
+        <g id="lanes-layer"></g>
         <g id="robots-layer"></g>
         <g id="fx-layer"></g>
       </svg>
@@ -154,10 +155,19 @@ function drawRobot(r) {
   if (!g) {
     g = document.createElementNS("http://www.w3.org/2000/svg", "g");
     g.setAttribute("class", "robot"); g.dataset.id = r.id;
-    g.innerHTML = `<circle class="pulse" r="1.25" fill="none" stroke-width=".25"/><circle class="body" r="1.25"/>
-      <line class="hd" x1="0" y1="0" x2="1.9" y2="0" stroke="#0b1017" stroke-width=".35" stroke-linecap="round"/>
-      <text y="-1.85" text-anchor="middle">${esc(short(r.id))}</text>`;
+    g.innerHTML = `<circle class="pulse" r="1.6" fill="none" stroke-width=".3"/><circle class="body" r="1.6"/>
+      <line class="hd" x1="0" y1="0" x2="2.3" y2="0" stroke="#0b1017" stroke-width=".4" stroke-linecap="round"/>
+      <text y="-2.4" text-anchor="middle">${esc(short(r.id))}</text>`;
     $("robots-layer").appendChild(g);
+    // Each robot patrols a fixed lane: draw it once, from its dock to the far wall.
+    const lane = document.createElementNS("http://www.w3.org/2000/svg", "line");
+    lane.setAttribute("x1", 4); lane.setAttribute("x2", 76); lane.setAttribute("y1", r.y); lane.setAttribute("y2", r.y);
+    lane.setAttribute("stroke", "#2a3a4c"); lane.setAttribute("stroke-width", ".35"); lane.setAttribute("stroke-dasharray", "1 .8");
+    $("lanes-layer").appendChild(lane);
+    const dock = document.createElementNS("http://www.w3.org/2000/svg", "rect");
+    dock.setAttribute("x", 2.4); dock.setAttribute("y", r.y - 1.6); dock.setAttribute("width", 3.2); dock.setAttribute("height", 3.2);
+    dock.setAttribute("rx", .5); dock.setAttribute("fill", "none"); dock.setAttribute("stroke", "rgba(45,212,191,.5)"); dock.setAttribute("stroke-width", ".15");
+    $("lanes-layer").appendChild(dock);
   }
   const s = status(r);
   g.style.transform = `translate(${r.x}px, ${r.y}px)`;
@@ -171,9 +181,9 @@ function flashCommand(robotId, type) {
   const r = robots.get(robotId); const c = CMD[type];
   if (!r || !c || r.x === undefined) return;
   const t = document.createElementNS("http://www.w3.org/2000/svg", "text");
-  t.setAttribute("x", r.x); t.setAttribute("y", r.y - 2.9); t.setAttribute("text-anchor", "middle");
+  t.setAttribute("x", r.x); t.setAttribute("y", r.y - 4.2); t.setAttribute("text-anchor", "middle");
   t.setAttribute("fill", c[1]); t.setAttribute("class", "cmd"); t.textContent = c[0];
-  $("fx-layer").appendChild(t); setTimeout(() => t.remove(), 2700);
+  $("fx-layer").appendChild(t); setTimeout(() => t.remove(), 4100);
 }
 
 // ---- robot cards & counters ----------------------------------------------
