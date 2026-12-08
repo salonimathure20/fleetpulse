@@ -28,17 +28,29 @@ SERVICE = pb.DESCRIPTOR.services_by_name["MaintenanceService"].full_name
 
 
 class MaintenanceServicer(pb_grpc.MaintenanceServiceServicer):
-    def __init__(self, store: MaintenanceStore, publisher: kafka.Publisher) -> None:
+    def __init__(self, store: MaintenanceStore, publisher: kafka.Publisher,
+                 ready: threading.Event | None = None) -> None:
         self._store = store
         self._publisher = publisher
+        self._ready = ready  # None = serve immediately (tests)
+
+    def _require_ready(self, context) -> None:
+        # Kubernetes keeps traffic off an unready pod, but other callers (Docker
+        # Compose, port-forwards) can still reach it. Refuse instead of answering
+        # from a half-replayed view, so nobody mistakes "warming up" for "empty".
+        if self._ready is not None and not self._ready.is_set():
+            context.abort(grpc.StatusCode.UNAVAILABLE, "warming up: replaying event log")
 
     def ListAlerts(self, request, context):
+        self._require_ready(context)
         return pb.ListAlertsResponse(alerts=self._store.alerts(request.firing_only, request.robot_id))
 
     def ListWorkOrders(self, request, context):
+        self._require_ready(context)
         return pb.ListWorkOrdersResponse(work_orders=self._store.work_orders(request.open_only))
 
     def CloseWorkOrder(self, request, context):
+        self._require_ready(context)
         try:
             evt = self._store.prepare_close(request.work_order_id, request.resolution or "closed")
         except WorkOrderError as exc:
@@ -138,10 +150,12 @@ def main() -> None:
     publisher = kafka.KafkaPublisher()
 
     server = grpc_server.create_server(max_workers=config.env_int("GRPC_MAX_WORKERS", 32))
-    pb_grpc.add_MaintenanceServiceServicer_to_server(MaintenanceServicer(store, publisher), server)
+    ready = threading.Event()
+    pb_grpc.add_MaintenanceServiceServicer_to_server(MaintenanceServicer(store, publisher, ready), server)
     health = grpc_server.start(server, config.env_int("GRPC_PORT", 50063), [SERVICE], serving=False)
 
     def caught_up(n: int) -> None:
+        ready.set()
         grpc_server.set_serving(health, [SERVICE], True)
         log.info("event=view_ready replayed=%d", n)
 

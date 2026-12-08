@@ -50,12 +50,25 @@ services:
     command: ["python", "-m", "fleetpulse.maintenance.server"]
     ports: ["50063:50063"]
 
+  dashboard:
+    <<: *service
+    command: ["python", "-m", "fleetpulse.dashboard.server"]
+    environment:
+      <<: *env
+      MAINTENANCE_TARGET: maintenance:50063
+    ports: ["8080:8080"]
+    depends_on:
+      kafka:
+        condition: service_healthy
+      maintenance:
+        condition: service_started
+
   # --- one-off tools: `docker compose run --rm robots` / `watcher` ---
   robots:
     <<: *service
     restart: "no"
     profiles: ["tools"]
-    command: ["python", "-m", "fleetpulse.tools.robots", "--target", "ingest:50061", "--robots", "12", "--duration", "120"]
+    command: ["python", "-m", "fleetpulse.tools.robots", "--target", "ingest:50061", "--robots", "12", "--duration", "${DURATION:-300}"]
     depends_on: [ingest, monitor]
 
   watcher:

@@ -2,7 +2,7 @@ PROTO := proto/fleetpulse/v1/fleet.proto
 IMAGE ?= fleetpulse:latest
 CLUSTER ?= fleetpulse
 
-.PHONY: install proto test up down logs robots watch image kind-up kind-load k8s-apply k8s-robots k8s-delete
+.PHONY: install proto test up down logs robots watch demo demo-reset image kind-up kind-load k8s-apply k8s-robots k8s-delete
 
 install:            ## local install (inside an activated venv)
 	pip install -e '.[dev]'
@@ -25,6 +25,18 @@ robots:
 	docker compose run --rm robots
 watch:
 	docker compose run --rm watcher
+
+# ---- demo: clean stack + dashboard + 5 minutes of robots ---------------
+DURATION ?= 300
+demo:
+	docker compose down -v --remove-orphans >/dev/null 2>&1 || true
+	docker compose up --build -d
+	@echo "waiting for the dashboard..."; until curl -sf localhost:8080/healthz >/dev/null; do sleep 1; done
+	@echo "dashboard: http://localhost:8080"; (open http://localhost:8080 2>/dev/null || true)
+	@sleep 3
+	DURATION=$(DURATION) docker compose run --rm robots
+demo-reset:          ## wipe all Kafka data and stop everything
+	docker compose down -v --remove-orphans
 
 # ---- kubernetes (kind) ----------------------------------------------
 image:

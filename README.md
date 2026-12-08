@@ -9,6 +9,8 @@ alerts, and sends **directives** back down to the robot on the same stream (retu
 to dock, reduce speed, safe stop, resume). Critical alerts become maintenance
 **work orders** that technicians close through a gRPC API.
 
+![fleetpulse dashboard: live floor map, robot health, alerts and work orders](docs/dashboard.png)
+
 ```
             bidi gRPC stream                         Kafka (6 partitions, key = robot_id)
  ┌────────┐  samples ▲ / directives ▼  ┌─────────┐  fleet.telemetry   ┌──────────────┐
@@ -33,6 +35,7 @@ to dock, reduce speed, safe stop, resume). Critical alerts become maintenance
 | `ingest` | 50061 | Gateway for robots. `StreamTelemetry` is bidirectional: samples go to `fleet.telemetry`, and directives from `fleet.directives` come back to the robot. | **Stateless.** Every replica reads every directive and forwards only those for robots connected to it. |
 | `monitor` | 50062 (health only) | Rule engine over telemetry. Publishes alerts and directives. | **Partitioned.** Consumer group keyed by robot, so each robot's samples are evaluated in order by exactly one replica. Up to 6 replicas. |
 | `maintenance` | 50063 | Alerts and work orders: `ListAlerts`, `WatchAlerts` (server stream), `ListWorkOrders`, `CloseWorkOrder`. | **Replicated view.** Each replica replays `fleet.alerts` and `fleet.workorders` from the start and stays unready until caught up. |
+| `dashboard` | 8080 (HTTP) | Live web view: floor map, robot health, event feed, work orders with a Close button. Browsers can't speak gRPC or Kafka, so it bridges both: Kafka → Server-Sent Events, and HTTP → gRPC calls to maintenance. | Stateless; reads Kafka with broadcast consumers. |
 | `tools.robots` | – | Robot simulator with real-ish behavior: battery drain and charging, motor heating, faults, a network dropout. Robots obey directives. | – |
 | `tools.watch_alerts` | – | Live alert feed using the `WatchAlerts` stream. | – |
 
@@ -53,6 +56,15 @@ defines both the gRPC services and the Kafka payloads, so every message on every
 path is typed protobuf.
 
 ## Run it with Docker Compose
+
+The quickest way to see everything is one command:
+
+```bash
+make demo      # clean stack + dashboard at http://localhost:8080 + 12 robots for 5 minutes
+make demo-reset
+```
+
+A 5-minute presenter script lives in [DEMO.md](DEMO.md). To run the pieces separately:
 
 ```bash
 make up        # kafka + ingest + monitor + maintenance
@@ -172,8 +184,10 @@ src/fleetpulse/
   ingest/        server.py   bidi stream gateway, directive router
   monitor/       rules.py    pure rule engine      server.py  consumer-group loop
   maintenance/   store.py    event-sourced view    server.py  gRPC API + log replayer
+  dashboard/     hub.py      fleet view + SSE fan-out   server.py  HTTP, Kafka readers, gRPC client
+  dashboard/static/index.html   the page (vanilla JS, no build step)
   tools/         robots.py   watch_alerts.py
   kafka.py  grpc_server.py  config.py  logs.py
-tests/           rules, store, in-process gRPC (ingest stream, maintenance API)
-k8s/             kustomize: namespace, configmap, kafka, 3 deployments, robots job
+tests/           rules, store, dashboard hub, in-process gRPC (ingest stream, maintenance API)
+k8s/             kustomize: namespace, configmap, kafka, 4 deployments, robots job
 ```

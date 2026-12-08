@@ -96,3 +96,14 @@ def test_maintenance_close_and_watch(serve):
     with pytest.raises(grpc.RpcError) as err:
         stub.CloseWorkOrder(pb.CloseWorkOrderRequest(work_order_id="WO-nope"))
     assert err.value.code() == grpc.StatusCode.NOT_FOUND
+
+
+def test_maintenance_refuses_reads_until_replay_is_done(serve):
+    ready = threading.Event()
+    ch = serve(pb_grpc.add_MaintenanceServiceServicer_to_server, MaintenanceServicer(MaintenanceStore(), FakePublisher(), ready))
+    stub = pb_grpc.MaintenanceServiceStub(ch)
+    with pytest.raises(grpc.RpcError) as err:
+        stub.ListWorkOrders(pb.ListWorkOrdersRequest())
+    assert err.value.code() == grpc.StatusCode.UNAVAILABLE
+    ready.set()
+    assert stub.ListWorkOrders(pb.ListWorkOrdersRequest()).work_orders == []

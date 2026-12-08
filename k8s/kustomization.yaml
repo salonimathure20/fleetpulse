@@ -8,6 +8,7 @@ resources:
   - ingest.yaml
   - monitor.yaml
   - maintenance.yaml
+  - dashboard.yaml
 labels:
   - pairs:
       app.kubernetes.io/part-of: fleetpulse
